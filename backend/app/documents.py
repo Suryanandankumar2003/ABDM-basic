@@ -377,7 +377,7 @@ def submit_document(doc_id: int, request: Request, user: User = Depends(require(
 def approve_document(doc_id: int, request: Request, user: User = Depends(require("document:approve")),
                      db: Session = Depends(get_db)):
     # Imported here because fhir_records itself imports this module (for stored_file).
-    from app.fhir.records import generate_source_record  # TEMP until stage 5
+    from app.fhir_records import generate_source_record
     doctor = approving_doctor(db, user)
     doc = document_in_status(db, doc_id, user, {"pending_approval"}, "Only submitted documents can be approved")
     mark_approved(doc, user)

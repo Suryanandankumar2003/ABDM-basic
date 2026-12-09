@@ -3,8 +3,7 @@ import re
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from app import clinical, documents, hospital, security
-from app.fhir import records as fhir_records  # TEMP until stage 5
+from app import clinical, documents, fhir_records, hospital, security
 from app.abdm import hip as abdm, hiu, portal  # TEMP until stage 6
 from app.config import settings
 

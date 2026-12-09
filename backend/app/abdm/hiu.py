@@ -8,7 +8,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 from app.config import settings
 from app.database import get_db
-from app.fhir.records import has_errors, precheck_bundle, validate_bundle
+from app.fhir_records import has_errors, precheck_bundle, validate_bundle
 from app.models import (CareContext, Doctor, HIPConsent, HIUConsentArtefact, HIUConsentRequest,
     HIUDataRequest, Hospital, Patient, RetrievedRecord, User, utcnow)
 from app.security import require, seal, unseal
@@ -127,8 +127,7 @@ def store_received(db, row, artefact, transfer, item, private, nonce, record_dat
     return True
 
 def external_demo(db, row, granted_types):
-    from app.fhir.content import ClinicalContent
-    from app.fhir.resources import build_bundle
+    from app.fhir import ClinicalContent, build_bundle
     samples = [
         ("OPConsultRecord", "2025-02-01", {"conditions": [{"text": "Type 2 diabetes mellitus"}],
             "text": {"chief_complaint": "Synthetic diabetes review"}}),

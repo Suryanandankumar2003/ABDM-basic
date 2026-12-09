@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from app.config import PROJECT_ROOT, settings
 from app.database import get_db
-from app.fhir.records import current_source_approved
+from app.fhir_records import current_source_approved
 from app.models import AuditLog, CareContext, FHIRRecord, HIPConsent, HIPPatientLink, Hospital, Patient, User, utcnow
 from app.security import require
 from app.services import audit, get_or_404, page
@@ -122,7 +122,7 @@ def share(db, consent, date_from, date_to, hiu_public, hiu_nonce):
 
 @router.get("/api/hip/status")
 def hip_status(user: User = Depends(require("hip:read")), db: Session = Depends(get_db)):
-    from app.fhir.records import java_executable
+    from app.fhir_records import java_executable
     hospital = db.get(Hospital, user.hospital_id)
     return {"mode": MODE, "hip_id": hip_id(hospital), "hiu_id": hiu_id(hospital),
         "validator_available": bool(java_executable() and

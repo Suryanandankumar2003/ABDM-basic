@@ -5,8 +5,8 @@ from pathlib import Path
 
 import pytest
 from sqlalchemy import select
-from app.fhir.records import (ABHA_TYPE, ClinicalContent, build_bundle, has_errors, patient_resource,
-                      precheck_bundle, resource_id, validate_bundle)
+from app.fhir import ABHA_TYPE, ClinicalContent, build_bundle, patient_resource, resource_id
+from app.fhir_records import has_errors, precheck_bundle, validate_bundle
 from app.models import ClinicalDocument, Doctor, Encounter, FHIRRecord, Hospital, Patient, User, utcnow
 from conftest import login
 
@@ -82,7 +82,7 @@ def test_vital_panel_prescription_and_lab_resources():
 
 
 def test_organization_and_vitals_use_existing_codes():
-    from app.fhir.records import LOINC, observation_content, organization_resource
+    from app.fhir import LOINC, observation_content, organization_resource
     content = clinical_content("WellnessRecord", observations=observation_content({"systolic_bp": 120, "diastolic_bp": 80}))
     bundle = build_bundle(content)
     resources = [entry["resource"] for entry in bundle["entry"]]
@@ -94,7 +94,7 @@ def test_organization_and_vitals_use_existing_codes():
 
 
 def test_icd_lookup_omits_unverified_code_and_warns(monkeypatch):
-    from app.fhir import records as fhir
+    from app import fhir
     class Response:
         def raise_for_status(self): pass
         def json(self): return {"resourceType": "OperationOutcome", "issue": [{"severity": "error"}]}
@@ -121,7 +121,7 @@ def test_precheck_detects_required_fields_and_dangling_reference():
 
 
 def test_missing_validator_is_an_error(monkeypatch):
-    from app.fhir import records as fhir
+    from app import fhir_records as fhir
     monkeypatch.setattr(fhir, "java_executable", lambda: None)
     monkeypatch.setattr(fhir.settings, "fhir_validator_jar", "backend/tools/missing-validator.jar")
     status, issues, validator = validate_bundle({"resourceType": "Bundle", "type": "document"})
@@ -132,7 +132,7 @@ def test_missing_validator_is_an_error(monkeypatch):
                                                      ({"severity": "error", "details": {"text": "Bad resource"}}, "invalid")])
 def test_validator_operation_outcome(monkeypatch, validator_temp, outcome_issue, expected):
     import subprocess
-    from app.fhir import records as fhir
+    from app import fhir_records as fhir
     jar = validator_temp / "validator.jar"
     jar.write_bytes(b"synthetic test placeholder")
     monkeypatch.setattr(fhir.settings, "fhir_validator_jar", str(jar))
@@ -149,7 +149,7 @@ def test_validator_operation_outcome(monkeypatch, validator_temp, outcome_issue,
 
 def test_validator_timeout_and_unreadable_output(monkeypatch, validator_temp):
     import subprocess
-    from app.fhir import records as fhir
+    from app import fhir_records as fhir
     jar = validator_temp / "validator.jar"
     jar.touch()
     monkeypatch.setattr(fhir.settings, "fhir_validator_jar", str(jar))
@@ -193,7 +193,7 @@ def test_generate_regenerate_cancellation_and_hospital_isolation(client, db_sess
     assert regenerated.json()["version"] == 2
     assert regenerated.json()["validation_status"] == "not_validated"
 
-    from app.fhir import records as fhir
+    from app import fhir_records as fhir
     def regenerate_during_validation(bundle):
         fhir.generate_source_record(db_session, doctor_user, "consultation", encounter.id)
         db_session.commit()
@@ -222,3 +222,35 @@ def test_unapproved_and_unrecognized_source_are_rejected(client):
     headers = {"Authorization": f"Bearer {token}"}
     response = client.post("/api/fhir/records", json={"source_type": "consultation", "source_id": 999}, headers=headers)
     assert response.status_code == 404
+
+
+def test_verified_icd_code_is_exported_as_coding(monkeypatch):
+    # Regression: a successfully verified ICD-10 code used to crash bundle building (ICD10 was not imported).
+    from app import fhir
+    class Response:
+        def raise_for_status(self): pass
+        def json(self): return {"parameter": [{"name": "display", "valueString": "Synthetic display"}]}
+    monkeypatch.setattr(fhir.settings, "fhir_tx_server", "https://tx.example.test")
+    monkeypatch.setattr(fhir.httpx, "get", lambda *args, **kwargs: Response())
+    fhir.ICD_CACHE.clear()
+    warnings = []
+    conditions = fhir.condition_content([{"text": "Synthetic diagnosis", "code": "J06.9"}], warnings)
+    bundle = build_bundle(clinical_content("OPConsultRecord", conditions=conditions))
+    fhir.ICD_CACHE.clear()
+    condition = next(entry["resource"] for entry in bundle["entry"] if entry["resource"]["resourceType"] == "Condition")
+    assert condition["code"]["coding"][0] == {"system": fhir.ICD10, "code": "J06.9", "display": "Synthetic display"}
+    assert not warnings
+
+
+def test_blood_pressure_text_keeps_its_values():
+    # Regression: "120/80" read from a document was exported as a blood pressure panel without values.
+    from app.fhir import observation_content
+    rows = observation_content([{"name": {"value": "blood_pressure", "review": "accepted"},
+                                 "value": {"value": "120/80", "review": "accepted"}},
+                                {"name": {"value": "bp", "review": "accepted"},
+                                 "value": {"value": "high/low", "review": "accepted"}}])
+    bundle = build_bundle(clinical_content("WellnessRecord", observations=rows))
+    panels = [entry["resource"] for entry in bundle["entry"] if entry["resource"]["resourceType"] == "Observation"]
+    values = [part["valueQuantity"]["value"] for part in panels[0]["component"]]
+    assert values == [120.0, 80.0]
+    assert "component" not in panels[1]  # text that is not a number is not invented into a value

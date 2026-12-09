@@ -13,7 +13,7 @@ def seed_shared_records() -> None:
     from fastapi.testclient import TestClient
     from app.config import PROJECT_ROOT
     from app.demo import DEMO_PATIENTS
-    from app.fhir.records import java_executable
+    from app.fhir_records import java_executable
     from app.main import app
     from app.models import Doctor, Encounter, FHIRRecord, Hospital, Patient, Prescription
     if not java_executable() or not (PROJECT_ROOT / "backend/tools/validator_cli.jar").is_file():
@@ -105,7 +105,7 @@ def seed_more_patients() -> None:
     from app.abdm.common import LinkInput
     from app.abdm.hip import link_contexts, link_token, sync_contexts
     from app.config import PROJECT_ROOT, settings
-    from app.fhir.records import generate_source_record, has_errors, java_executable, validate_bundle
+    from app.fhir_records import generate_source_record, has_errors, java_executable, validate_bundle
     from app.models import CareContext, Doctor, Encounter, FHIRRecord, HIPPatientLink, Hospital, Patient, utcnow
     if not java_executable() or not (PROJECT_ROOT / "backend/tools/validator_cli.jar").is_file():
         raise SystemExit("Install Java 21 and the HL7 validator with setup_validator.ps1 before seeding more patients")
@@ -198,9 +198,8 @@ FHIR_TYPES = {
 }
 
 def fhir_conformance() -> None:
-    from app.fhir.content import ClinicalContent
-    from app.fhir.resources import build_bundle
-    from app.fhir.records import has_errors, precheck_bundle, validate_bundle
+    from app.fhir import ClinicalContent, build_bundle
+    from app.fhir_records import has_errors, precheck_bundle, validate_bundle
     failed = False
     for record_type, extra in FHIR_TYPES.items():
         content = ClinicalContent(record_type=record_type, key=f"synthetic-{record_type}", title=record_type,

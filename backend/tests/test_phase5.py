@@ -10,8 +10,7 @@ from sqlalchemy import select
 from app.abdm.common import decrypt, encrypt, new_keys
 from app.abdm.hip import consent_notify, share
 from app.abdm.hiu import accept_artefact, external_demo
-from app.fhir.content import ClinicalContent
-from app.fhir.resources import build_bundle
+from app.fhir import ClinicalContent, build_bundle
 from app.models import ABHAProfileRequest, CareContext, Doctor, Encounter, FHIRRecord, HIPConsent, Hospital, HIUConsentRequest, Patient, RetrievedRecord, Role, User, utcnow
 from app.security import hash_password
 from conftest import login
