@@ -1,22 +1,21 @@
+"""Streamlit entry point: sign-in, the sidebar menu (filtered by permissions) and page navigation.
+
+Run with: streamlit run streamlit_app.py
+"""
 import re
 import streamlit as st
-import hospital_pages as hospital_pages_module
-import clinical_pages as clinical_pages_module
-import records_pages as records_pages_module
+from abdm_pages import (hip_page, hiu_new_page, hiu_records_page, hiu_requests_page, portal_consents_page,
+                        portal_records_page)
 from api import ApiError, logout, refresh_user
-from hospital_pages import (account_page, audit_page, dashboard_page, doctors_page,
-                            hospital_profile_page, login_page, network_hospital_page,
-                            network_page, staff_page)
-from clinical_pages import (consultation_page, consultations_page, patient_history_page,
-                            patient_page, patient_register_page, patients_page,
-                            prescription_page, prescriptions_page)
-from records_pages import documents_page, document_review_page, fhir_records_page, fhir_record_page
-from abdm_pages import (hip_page, hiu_new_page, hiu_requests_page, hiu_records_page,
-                        portal_records_page, portal_consents_page)
-from ui import can, show_flash, user
+from clinical_pages import (consultation_page, consultations_page, patient_history_page, patient_page,
+                            patient_register_page, patients_page, prescription_page, prescriptions_page)
+from hospital_pages import (account_page, audit_page, dashboard_page, doctors_page, hospital_profile_page, login_page,
+                            network_hospital_page, network_page, staff_page)
+from records_pages import document_review_page, documents_page, fhir_record_page, fhir_records_page
+from ui import can, register_page, show_flash
 
-version = tuple(int(part) for part in re.match(r"^(\d+)\.(\d+)", st.__version__).groups())
-if version < (1, 57):
+version = re.match(r"^(\d+)\.(\d+)", st.__version__)
+if (int(version.group(1)), int(version.group(2))) < (1, 57):
     st.error("This app requires Streamlit 1.57 or newer. Upgrade with: python -m pip install -U streamlit")
     st.stop()
 
@@ -43,6 +42,7 @@ st.sidebar.write(f"{current_user['full_name']} · {current_user['role_name']}")
 if current_user["hospital_name"]:
     st.sidebar.caption(current_user["hospital_name"])
 
+# Sidebar menu: (section, permission needed, page function, title, icon, help text)
 MENU = [
     ("", "dashboard:view", dashboard_page, "Dashboard", ":material/dashboard:", "Hospital overview"),
     ("Clinical", "patient:read", patients_page, "Patients", ":material/personal_injury:", "Search and manage patients"),
@@ -64,35 +64,33 @@ MENU = [
     ("Administration", "network:manage", network_page, "Network hospitals", ":material/domain:", "Manage the hospital network"),
     ("Account", None, account_page, "My account", ":material/manage_accounts:", "Password and sessions"),
 ]
+# Detail pages that are opened from other pages (not shown in the menu): (section, permission, function, title, URL)
+HIDDEN_PAGES = [
+    ("Administration", "network:manage", network_hospital_page, "Hospital details", "network-hospital"),
+    ("Clinical", None, patient_page, "Patient profile", "patient"),
+    ("Clinical", None, patient_register_page, "Patient registration", "patient-register"),
+    ("Clinical", None, patient_history_page, "Medical history", "patient-history"),
+    ("Clinical", None, consultation_page, "Consultation", "consultation"),
+    ("Clinical", None, prescription_page, "Prescription", "prescription"),
+    ("Clinical", None, document_review_page, "Document review", "document-review"),
+    ("Clinical", None, fhir_record_page, "FHIR record", "fhir-record"),
+]
 
+st.session_state["page_registry"] = {}  # rebuilt on every run; ui.go() looks pages up here
 pages_by_section = {}
 for section, permission, function, title, icon, help_text in MENU:
     if can(permission):
-        pages_by_section.setdefault(section, []).append(
-            st.Page(function, title=title, icon=icon, help=help_text, url_path=title.lower().replace(" ", "-")))
-if can("network:manage"):
-    hospital_pages_module.NETWORK_LIST_PAGE = next(page for group in pages_by_section.values()
-                                                   for page in group if page.title == "Network hospitals")
-    hospital_pages_module.NETWORK_DETAIL_PAGE = st.Page(network_hospital_page, title="Hospital details",
-                                                          url_path="network-hospital", visibility="hidden")
-    pages_by_section.setdefault("Administration", []).append(hospital_pages_module.NETWORK_DETAIL_PAGE)
-clinical_pages_module.REGISTER_PAGE = st.Page(patient_register_page, title="Patient registration", url_path="patient-register", visibility="hidden")
-clinical_pages_module.PATIENT_DETAIL_PAGE = st.Page(patient_page, title="Patient profile", url_path="patient", visibility="hidden")
-clinical_pages_module.HISTORY_PAGE = st.Page(patient_history_page, title="Medical history", url_path="patient-history", visibility="hidden")
-clinical_pages_module.CONSULTATION_DETAIL_PAGE = st.Page(consultation_page, title="Consultation", url_path="consultation", visibility="hidden")
-clinical_pages_module.PRESCRIPTION_DETAIL_PAGE = st.Page(prescription_page, title="Prescription", url_path="prescription", visibility="hidden")
-records_pages_module.REVIEW_PAGE = st.Page(document_review_page, title="Document review", url_path="document-review", visibility="hidden")
-records_pages_module.FHIR_DETAIL_PAGE = st.Page(fhir_record_page, title="FHIR record", url_path="fhir-record", visibility="hidden")
-hidden_pages = [clinical_pages_module.PATIENT_DETAIL_PAGE, clinical_pages_module.REGISTER_PAGE,
-                clinical_pages_module.HISTORY_PAGE, clinical_pages_module.CONSULTATION_DETAIL_PAGE,
-                clinical_pages_module.PRESCRIPTION_DETAIL_PAGE]
-hidden_pages.append(records_pages_module.REVIEW_PAGE)
-hidden_pages.append(records_pages_module.FHIR_DETAIL_PAGE)
-for hidden_page in hidden_pages:
-    pages_by_section.setdefault("Clinical", []).append(hidden_page)
-pages = pages_by_section
+        url_path = title.lower().replace(" ", "-")
+        page = st.Page(function, title=title, icon=icon, help=help_text, url_path=url_path)
+        register_page(url_path, page)
+        pages_by_section.setdefault(section, []).append(page)
+for section, permission, function, title, url_path in HIDDEN_PAGES:
+    if can(permission):
+        page = st.Page(function, title=title, url_path=url_path, visibility="hidden")
+        register_page(url_path, page)
+        pages_by_section.setdefault(section, []).append(page)
 
-page = st.navigation(pages, position="sidebar")
+page = st.navigation(pages_by_section, position="sidebar")
 if st.sidebar.button("Sign out"):
     try:
         logout()
