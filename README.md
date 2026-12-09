@@ -15,6 +15,34 @@ flowchart LR
 
 Streamlit sends requests through a shared HTTP client. FastAPI validates the session, named permission, hospital scope and, for clinical actions, the active doctor profile. SQLAlchemy stores the change and audit metadata. Audit entries keep ids, field names and counts rather than patient values.
 
+## Project structure
+
+Each backend module is one feature with its routes and helpers together, so a reader can follow a feature in one file.
+
+| File | What it contains |
+|---|---|
+| `backend/app/main.py` | FastAPI app, CORS, security headers, error handler, router registration |
+| `backend/app/config.py` | Settings read from `.env` / `.env.local` and environment variables |
+| `backend/app/database.py` | SQLAlchemy engine, session factory and the `get_db` dependency |
+| `backend/app/models.py` | All database tables |
+| `backend/app/schemas.py` | Request bodies (Pydantic) and shared constants such as vital-sign ranges |
+| `backend/app/security.py` | Passwords (scrypt), sessions and JWTs, cookies and CSRF, permissions, record sealing |
+| `backend/app/services.py` | Small shared helpers: audit log, pagination, hospital scoping |
+| `backend/app/hospital.py` | Hospital profile, staff, doctors, dashboard, audit log, network administration |
+| `backend/app/clinical.py` | Patients, duplicate checks, ABHA verification, consultations, prescriptions |
+| `backend/app/ocr.py` | File checks, text extraction (TXT, DOCX, OCR.space) and rule-based field extraction |
+| `backend/app/documents.py` | Document upload, background extraction, staff review, doctor approval |
+| `backend/app/fhir.py` | Turning approved data into FHIR R4 document Bundles |
+| `backend/app/fhir_records.py` | Stored FHIR records: versions, local checks, HL7 validation, routes |
+| `backend/app/abdm.py` | ABDM simulation helpers, transfer encryption and the HIP routes |
+| `backend/app/hiu.py` | HIU consent requests, receiving encrypted records, retention |
+| `backend/app/portal.py` | Patient portal: own records, consent decisions, ABHA profile sharing |
+| `backend/app/demo.py` | Synthetic demo hospitals, staff and patients |
+| `backend/init_db.py`, `backend/manage.py` | Database setup and command-line maintenance |
+| `frontend/streamlit_app.py` | Sign-in, menu and page registration |
+| `frontend/api.py`, `frontend/ui.py` | Backend calls and shared page helpers (`run`, `load`, `go`, tables) |
+| `frontend/*_pages.py` | Hospital, clinical, records (documents/FHIR) and ABDM pages |
+
 ## Setup on Windows
 
 Open two PowerShell terminals in the project root.
@@ -157,16 +185,8 @@ validation and cannot verify terminology. The platform is not a live ABDM connec
 
 ## Phase 5: simulated ABDM exchange
 
-Backend code is grouped by function: `backend/app/fhir/content.py` maps approved clinical data,
-`backend/app/fhir/resources.py` builds Bundle resources, and `backend/app/fhir/records.py`
-handles validation and FHIR routes. `backend/app/ocr/parser.py` reads and classifies extracted text;
-`backend/app/ocr/processing.py` checks files, calls the OCR service, and saves extraction results.
-`backend/app/documents.py` keeps document review and approval routes.
-`backend/app/abdm/common.py` holds shared simulation and encryption functions;
-`hip.py`, `hiu.py`, and `portal.py` in that folder handle their respective workflows.
-`backend/app/main.py` registers those routers. Python 3.11 namespace packages allow these
-folders to work without `__init__.py`. Frontend pages remain separate in
-`frontend/records_pages.py` and `frontend/abdm_pages.py`.
+The exchange code is in `backend/app/abdm.py` (shared helpers, encryption, HIP), `backend/app/hiu.py` and
+`backend/app/portal.py`; see [Project structure](#project-structure).
 
 | Component | Function | Status |
 |---|---|---|
@@ -294,8 +314,8 @@ Session cookies are HttpOnly, Secure under HTTPS and SameSite Strict with double
 | Session, CSRF, scrypt and throttling | `backend/app/security.py` |
 | Named permissions and hospital isolation | FastAPI dependencies and scoped queries |
 | Consent, record approval and validation status | HIP and HIU exchange functions |
-| X25519/AES-GCM, checksums and one-time push tokens | `backend/app/abdm/common.py` and `hiu.py` |
+| X25519/AES-GCM, checksums and one-time push tokens | `backend/app/abdm.py` and `backend/app/hiu.py` |
 | Sealed storage, key rotation and retention | `backend/app/security.py` and HIU reads |
 | Metadata-only audit, private uploads and response headers | API endpoints and middleware |
 
-The exchange has not been verified against published Fidelius test vectors or real ABDM peers. Consent artefact signatures and live gateway JWTs are not verified because there is no live gateway. The one-hospital external HIP and registry are synthetic. SQLite is suitable for this local demo, not a multi-instance production deployment. `seed-more-patients` and the seven-record official conformance check require the Java validator and NRCES package. Offline validation (`FHIR_TX_SERVER=n/a`) checks structure and profiles without online terminology checks. Medicine names are free text without drug codes. OCR's free-plan size and page limits apply; WEBP is unsupported. Sign-in uses a password without two-factor authentication, and there are no automated Streamlit UI tests. Never enter real patient data into this demonstration system.
+The exchange has not been verified against published Fidelius test vectors or real ABDM peers. Consent artefact signatures and live gateway JWTs are not verified because there is no live gateway. The one-hospital external HIP and registry are synthetic. SQLite is suitable for this local demo, not a multi-instance production deployment. `seed-more-patients` and the seven-record official conformance check require the Java validator and NRCES package. Offline validation (`FHIR_TX_SERVER=n/a`) checks structure and profiles without online terminology checks. Medicine names are free text without drug codes. OCR's free-plan size and page limits apply; WEBP and large images are converted to JPEG before OCR. Sign-in uses a password without two-factor authentication, and there are no automated Streamlit UI tests. Never enter real patient data into this demonstration system.

@@ -1,13 +1,12 @@
 import argparse
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import inspect
+from sqlalchemy import inspect, select
 from app.config import settings
 from app.database import SessionLocal, engine
 from app.demo import seed_demo, seed_roles
 from app.models import Hospital, Role, User
 from app.security import hash_password
-from sqlalchemy import select
 
 def run_migrations() -> None:
     config = Config("alembic.ini")
@@ -28,13 +27,15 @@ def initialize(demo: bool = False) -> None:
             hospital = Hospital(code=settings.hospital_code.upper(), name=settings.hospital_name,
                                 abdm_hip_id=f"SIM_HIP_{settings.hospital_code.upper()}",
                                 abdm_hiu_id=f"SIM_HIU_{settings.hospital_code.upper()}")
-            db.add(hospital); db.flush()
+            db.add(hospital)
+            db.flush()
         admin = db.scalar(select(User).where(User.username == settings.admin_username.lower()))
         if not admin:
             role = db.scalar(select(Role).where(Role.code == "hospital_admin"))
             db.add(User(hospital_id=hospital.id, role_id=role.id, username=settings.admin_username.lower(),
                         password_hash=hash_password(settings.admin_password), full_name="Hospital Administrator"))
-        if demo: seed_demo(db)
+        if demo:
+            seed_demo(db)
         db.commit()
     print("Database is ready" + (" with synthetic demo data" if demo else ""))
 
