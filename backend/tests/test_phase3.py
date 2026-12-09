@@ -9,7 +9,7 @@ from sqlalchemy import select
 from PIL import Image
 
 from app import documents
-from app.ocr import processing as ocr
+from app import ocr
 from app.models import Doctor, User
 from conftest import login
 
@@ -97,14 +97,14 @@ Hemoglobin 13.2 g/dL 12.0-16.0
 WBC 7.1 4.0-11.0
 Conclusion: Example values
 """
-    data = documents.extract_text_fields(text)
+    data = ocr.extract_text_fields(text)
     assert data["document_type"] == "lab_report"
     assert data["patient"]["name"]["value"] == "Mira Sample"
     assert data["encounter"]["visit_date"]["value"] == "2026-05-14"
     assert data["diagnoses"][0]["icd10_code"]["value"] == "J06.9"
     assert data["vitals"][0]["name"]["value"] == "pulse"
     assert data["lab_results"][0]["test_name"]["value"] == "Hemoglobin"
-    medicine = documents.extract_text_fields("Prescription\nRx\nTab Amoxicillin 250 mg 1 tab TDS oral x 5 days")
+    medicine = ocr.extract_text_fields("Prescription\nRx\nTab Amoxicillin 250 mg 1 tab TDS oral x 5 days")
     assert medicine["medications"][0]["frequency"]["value"].upper() == "TDS"
     assert medicine["medications"][0]["route"]["value"] == "oral"
     assert medicine["medications"][0]["duration"]["value"] == "5 days"
@@ -116,23 +116,23 @@ Conclusion: Example values
     assert corrected["patient"]["name"]["source"] == "manual"
     assert corrected["patient"]["name"]["confidence"] is None
     assert corrected["patient"]["name"]["evidence"] is None
-    assert documents.normalize_date("31/02/2026") is None
+    assert ocr.normalize_date("31/02/2026") is None
 
 def test_unverified_ocr_key_and_docx_parser(monkeypatch):
     monkeypatch.setattr(documents.settings, "ocr_space_api_key", None)
     with pytest.raises(ValueError, match="OCR is not configured"):
-        documents.ocr_text(b"%PDF-test", ".pdf")
+        ocr.ocr_text(b"%PDF-test", ".pdf")
     with pytest.raises(ValueError, match="malformed"):
-        documents.read_docx(b"PK\x03\x04broken")
+        ocr.read_docx(b"PK\x03\x04broken")
     content = io.BytesIO()
     with zipfile.ZipFile(content, "w") as archive:
         archive.writestr("word/document.xml", '<document xmlns:w="urn:w"><w:p><w:r><w:t>Synthetic text</w:t></w:r></w:p></document>')
-    assert "Synthetic text" in documents.read_docx(content.getvalue())
+    assert "Synthetic text" in ocr.read_docx(content.getvalue())
 
 def test_oversized_image_is_resized():
     image = Image.effect_noise((2000, 2000), 100).convert("RGB")
     original = io.BytesIO(); image.save(original, "PNG")
-    resized, suffix = documents.resize_image(original.getvalue(), ".png")
+    resized, suffix = ocr.resize_image(original.getvalue(), ".png")
     assert suffix == "jpg" and len(resized) <= documents.settings.ocr_space_max_kb * 1024
 
 def test_ocr_response_and_api_failure(monkeypatch):
@@ -144,15 +144,15 @@ def test_ocr_response_and_api_failure(monkeypatch):
     monkeypatch.setattr(documents.settings, "ocr_space_api_key", "test-key")
     monkeypatch.setattr(ocr, "resize_image", lambda content, suffix: (content, "jpg"))
     monkeypatch.setattr(ocr.httpx, "post", lambda *args, **kwargs: Response({"ParsedResults": [{"ParsedText": "synthetic OCR"}]}))
-    assert documents.ocr_text(b"%PDF-test", ".pdf") == "synthetic OCR"
+    assert ocr.ocr_text(b"%PDF-test", ".pdf") == "synthetic OCR"
     monkeypatch.setattr(ocr.httpx, "post", lambda *args, **kwargs: Response(failed=True))
     with pytest.raises(ValueError, match="could not read"):
-        documents.ocr_text(b"%PDF-test", ".pdf")
+        ocr.ocr_text(b"%PDF-test", ".pdf")
 
 def test_upload_size_limit(monkeypatch):
     monkeypatch.setattr(documents.settings, "max_upload_mb", 0)
     with pytest.raises(Exception) as error:
-        documents.validate_file("large.txt", b"x")
+        ocr.validate_file("large.txt", b"x")
     assert getattr(error.value, "status_code", None) == 413
 
 def test_cross_hospital_file_access_denied(client, db_session, tmp_upload, monkeypatch):
@@ -164,3 +164,25 @@ def test_cross_hospital_file_access_denied(client, db_session, tmp_upload, monke
     denied = client.get(f"/api/documents/{doc_id}/file", headers=headers(client, "admin.b"))
     assert denied.status_code == 404
     assert client.get(f"/api/documents/{doc_id}", headers=headers(client, "network")).status_code == 403
+
+def test_text_under_a_section_heading_is_kept():
+    # Regression: a heading followed by plain lines used to crash extraction (UnboundLocalError).
+    data = ocr.extract_text_fields("Chief Complaint:\nFever for 3 days\nCough\nConclusion\nNormal study")
+    assert data["encounter"]["chief_complaint"]["value"] == "Fever for 3 days\nCough"
+    assert data["report_conclusion"]["value"] == "Normal study"
+
+def test_resized_image_is_sent_as_jpeg(monkeypatch):
+    # Regression: resized images were sent with an unknown extension, so OCR always failed for them.
+    sent = {}
+    class Response:
+        def raise_for_status(self): pass
+        def json(self): return {"ParsedResults": [{"ParsedText": "synthetic OCR"}]}
+    def fake_post(*args, **kwargs):
+        sent.update(kwargs)
+        return Response()
+    monkeypatch.setattr(ocr.settings, "ocr_space_api_key", "test-key")
+    monkeypatch.setattr(ocr.httpx, "post", fake_post)
+    image = io.BytesIO()
+    Image.new("RGB", (50, 50), "white").save(image, "WEBP")
+    assert ocr.ocr_text(image.getvalue(), ".webp") == "synthetic OCR"
+    assert sent["files"]["file"][2] == "image/jpeg" and sent["data"]["filetype"] == "JPG"
