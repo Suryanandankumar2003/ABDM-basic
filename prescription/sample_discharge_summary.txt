@@ -1,0 +1,8 @@
+SYNTHETIC DEMONSTRATION DATA - NOT A REAL PATIENT
+DISCHARGE SUMMARY
+Patient: Tara Demo
+Admission Date: 2026-05-10
+Discharge Date: 2026-05-12
+Diagnosis: K52.9 Gastroenteritis
+Treatment Plan: Oral hydration and observation.
+Follow-up: Review in one week.

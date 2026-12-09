@@ -1,0 +1,8 @@
+SYNTHETIC DEMONSTRATION DATA - NOT A REAL PATIENT
+CBC LAB REPORT
+Patient: Neel Sample
+Visit Date: 2026-05-16
+Hemoglobin 13.2 g/dL 12.0-16.0
+WBC 7.1 10^3/uL 4.0-11.0
+Platelets 250 10^3/uL 150-400
+Conclusion: CBC values are within example reference ranges.

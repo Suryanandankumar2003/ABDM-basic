@@ -1,0 +1,20 @@
+[theme]
+base = "light"
+primaryColor = "#0F766E"
+font = "Inter"
+codeFont = "JetBrains Mono"
+baseRadius = "8px"
+showWidgetBorder = true
+showSidebarBorder = true
+
+[theme.light]
+primaryColor = "#0F766E"
+
+[theme.dark]
+primaryColor = "#2DD4BF"
+
+[theme.light.sidebar]
+primaryColor = "#0F766E"
+
+[theme.dark.sidebar]
+primaryColor = "#2DD4BF"
