@@ -316,8 +316,10 @@ def network_hospital_data(db: Session, hospital: Hospital) -> dict:
 @router.get("/api/network/hospitals")
 def network_hospitals(paging: tuple = Depends(page_params), user: User = Depends(require("network:manage")),
                       db: Session = Depends(get_db)):
-    return paginate(db, select(Hospital).order_by(Hospital.code), paging,
-                    lambda hospital: network_hospital_data(db, hospital))
+    result = paginate(db, select(Hospital).order_by(Hospital.code), paging, hospital_data)
+    for item in result["items"]:
+        item["stats"] = hospital_stats(db, item["id"])
+    return result
 
 
 @router.get("/api/network/hospitals/{hospital_id}")
