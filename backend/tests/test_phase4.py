@@ -254,3 +254,17 @@ def test_blood_pressure_text_keeps_its_values():
     values = [part["valueQuantity"]["value"] for part in panels[0]["component"]]
     assert values == [120.0, 80.0]
     assert "component" not in panels[1]  # text that is not a number is not invented into a value
+
+
+def test_patient_with_full_birth_date_can_be_stored():
+    # Regression: a date of birth was put into the bundle as a date object, so saving the record failed (500).
+    from datetime import date
+    content = clinical_content("OPConsultRecord", patient={"patient_code": "AAA-1", "name": "Demo Patient",
+                                                           "gender": "F", "birth_date": date(1990, 5, 14)})
+    bundle = build_bundle(content)
+    json.dumps(bundle)
+    patient = next(entry["resource"] for entry in bundle["entry"] if entry["resource"]["resourceType"] == "Patient")
+    assert patient["birthDate"] == "1990-05-14"
+    year_only = build_bundle(clinical_content("OPConsultRecord"))
+    patient = next(entry["resource"] for entry in year_only["entry"] if entry["resource"]["resourceType"] == "Patient")
+    assert patient["birthDate"] == "1985"

@@ -487,9 +487,7 @@ def patient_resource(content: ClinicalContent) -> dict:
             identifiers.append({"type": {"coding": [{"system": ABHA_TYPE, "code": "ABHA", "display": "ABHA number"}]},
                                 "system": "https://healthid.ndhm.gov.in",
                                 "value": f"{digits[:2]}-{digits[2:6]}-{digits[6:10]}-{digits[10:14]}"})
-    birth = patient.get("birth_date")
-    if isinstance(birth, int):  # only the year of birth is known
-        birth = str(birth)
+    birth = iso_date(patient.get("birth_date"))  # a full date, or only the year of birth
     genders = {"M": "male", "F": "female", "O": "other", "U": "unknown"}
     gender = genders.get(str(patient.get("gender", "U")).upper(), "unknown")
     telecom = []
