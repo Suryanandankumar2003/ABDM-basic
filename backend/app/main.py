@@ -3,8 +3,7 @@ import re
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from app import clinical, documents, fhir_records, hospital, security
-from app.abdm import hip as abdm, hiu, portal  # TEMP until stage 6
+from app import abdm, clinical, documents, fhir_records, hiu, hospital, portal, security
 from app.config import settings
 
 QUERY_STRING = re.compile(r"\?[^\s\"]*")

@@ -7,9 +7,8 @@ from cryptography.exceptions import InvalidTag
 from fastapi import HTTPException
 from sqlalchemy import select
 
-from app.abdm.common import decrypt, encrypt, new_keys
-from app.abdm.hip import consent_notify, share
-from app.abdm.hiu import accept_artefact, external_demo
+from app.abdm import consent_notify, decrypt, encrypt, new_keys, share
+from app.hiu import accept_artefact, external_demo
 from app.fhir import ClinicalContent, build_bundle
 from app.models import ABHAProfileRequest, CareContext, Doctor, Encounter, FHIRRecord, HIPConsent, Hospital, HIUConsentRequest, Patient, RetrievedRecord, Role, User, utcnow
 from app.security import hash_password
@@ -236,3 +235,17 @@ def test_abha_profile_approval_exact_identifiers_and_single_use(client, db_sessi
     db_session.get(ABHAProfileRequest, pending.json()["id"]).expires_at = utcnow() - timedelta(seconds=1)
     db_session.commit()
     assert client.get(f"/api/abha-profile/requests/{pending.json()['id']}", headers=staff).json()["status"] == "expired"
+
+
+def test_tampered_transfer_is_rejected_not_crashed():
+    # Regression: InvalidTag was not imported, so a changed or broken ciphertext raised NameError.
+    from app.hiu import store_received
+    hip_private, hip_public, hip_nonce = new_keys()
+    hiu_private, hiu_public, hiu_nonce = new_keys()
+    artefact = type("Artefact", (), {"care_contexts": ["REF-1"]})()
+    cipher = base64.b64decode(encrypt(b'{"resourceType": "Bundle"}', hip_private, hiu_public, hip_nonce, hiu_nonce))
+    changed = base64.b64encode(bytes([cipher[0] ^ 1]) + cipher[1:]).decode()
+    for content in (changed, "AAAA"):
+        item = {"careContextReference": "REF-1", "content": content,
+                "keyMaterial": {"dhPublicKey": {"keyValue": hip_public}, "nonce": hip_nonce}}
+        assert store_received(None, None, artefact, None, item, hiu_private, hiu_nonce, None, None, None) is False

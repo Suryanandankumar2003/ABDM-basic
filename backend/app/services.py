@@ -108,7 +108,3 @@ def name_similarity(first: str, second: str) -> float:
     sorted_first = " ".join(sorted(first.split()))
     sorted_second = " ".join(sorted(second.split()))
     return max(direct, SequenceMatcher(None, sorted_first, sorted_second).ratio())
-
-
-def page(query, db, page_number=1, page_size=20, max_page_size=100):  # TEMP shim until stage 6
-    return paginate(db, query, (page_number, page_size), lambda row: row)

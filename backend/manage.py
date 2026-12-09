@@ -102,8 +102,8 @@ def seed_shared_records() -> None:
         print("Verified all synthetic demo patient ABHA links")
 
 def seed_more_patients() -> None:
-    from app.abdm.common import LinkInput
-    from app.abdm.hip import link_contexts, link_token, sync_contexts
+    from app.abdm import link_contexts, link_token, sync_contexts
+    from app.schemas import LinkInput
     from app.config import PROJECT_ROOT, settings
     from app.fhir_records import generate_source_record, has_errors, java_executable, validate_bundle
     from app.models import CareContext, Doctor, Encounter, FHIRRecord, HIPPatientLink, Hospital, Patient, utcnow
