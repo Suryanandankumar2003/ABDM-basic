@@ -4,7 +4,13 @@ from sqlalchemy.orm import Mapped, declared_attr, mapped_column, relationship
 from app.database import Base
 
 def utcnow() -> datetime:
+    """Current UTC time without tzinfo, which is how every time is stored."""
     return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+def utc_today() -> date:
+    return utcnow().date()
+
 
 class Hospital(Base):
     __tablename__ = "hospitals"
@@ -25,12 +31,14 @@ class Hospital(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     users: Mapped[list["User"]] = relationship(back_populates="hospital")
 
+
 class Role(Base):
     __tablename__ = "roles"
     id: Mapped[int] = mapped_column(primary_key=True)
     code: Mapped[str] = mapped_column(String(40), unique=True)
     name: Mapped[str] = mapped_column(String(100))
     description: Mapped[str] = mapped_column(String(300), default="")
+
 
 class User(Base):
     __tablename__ = "users"
@@ -49,9 +57,12 @@ class User(Base):
     hospital: Mapped[Hospital | None] = relationship(back_populates="users")
     role: Mapped[Role] = relationship(lazy="joined")
     @property
-    def role_code(self) -> str: return self.role.code
+    def role_code(self) -> str:
+        return self.role.code
     @property
-    def role_name(self) -> str: return self.role.name
+    def role_name(self) -> str:
+        return self.role.name
+
 
 class UserSession(Base):
     __tablename__ = "user_sessions"
@@ -62,12 +73,14 @@ class UserSession(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime)
 
+
 class LoginFailure(Base):
     __tablename__ = "login_failures"
     id: Mapped[int] = mapped_column(primary_key=True)
     username: Mapped[str] = mapped_column(String(50), index=True)
     ip_address: Mapped[str] = mapped_column(String(80), index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
+
 
 class Doctor(Base):
     __tablename__ = "doctors"
@@ -87,7 +100,9 @@ class Doctor(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     user: Mapped[User | None] = relationship()
     @property
-    def username(self) -> str | None: return self.user.username if self.user else None
+    def username(self) -> str | None:
+        return self.user.username if self.user else None
+
 
 class AuditLog(Base):
     __tablename__ = "audit_logs"
@@ -102,7 +117,9 @@ class AuditLog(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
     user: Mapped[User | None] = relationship()
     @property
-    def user_name(self) -> str: return self.user.username if self.user else "system"
+    def user_name(self) -> str:
+        return self.user.username if self.user else "system"
+
 
 class Patient(Base):
     __tablename__ = "patients"
@@ -135,11 +152,19 @@ class Patient(Base):
     registered_by: Mapped[User] = relationship(foreign_keys=[registered_by_id])
     abha_verified_by: Mapped[User | None] = relationship(foreign_keys=[abha_verified_by_id])
     @property
-    def registered_by_name(self) -> str | None: return self.registered_by.full_name if self.registered_by else None
+    def registered_by_name(self) -> str | None:
+        return self.registered_by.full_name if self.registered_by else None
     @property
-    def abha_verified_by_name(self) -> str | None: return self.abha_verified_by.full_name if self.abha_verified_by else None
+    def abha_verified_by_name(self) -> str | None:
+        return self.abha_verified_by.full_name if self.abha_verified_by else None
+
 
 class ClinicalRecord:
+    """Workflow columns shared by consultations, prescriptions and documents.
+
+    SQLAlchemy needs @declared_attr for relationships defined in a shared (mixin) class,
+    because each table gets its own copy of the relationship.
+    """
     status: Mapped[str] = mapped_column(String(30), default="draft", index=True)
     status_reason: Mapped[str | None] = mapped_column(Text)
     created_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
@@ -148,13 +173,18 @@ class ClinicalRecord:
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
     @declared_attr
-    def created_by(cls) -> Mapped[User]: return relationship(foreign_keys=[cls.created_by_id])
+    def created_by(cls) -> Mapped[User]:
+        return relationship(foreign_keys=[cls.created_by_id])
     @declared_attr
-    def approved_by(cls) -> Mapped[User | None]: return relationship(foreign_keys=[cls.approved_by_id])
+    def approved_by(cls) -> Mapped[User | None]:
+        return relationship(foreign_keys=[cls.approved_by_id])
     @property
-    def created_by_name(self) -> str | None: return self.created_by.full_name if self.created_by else None
+    def created_by_name(self) -> str | None:
+        return self.created_by.full_name if self.created_by else None
     @property
-    def approved_by_name(self) -> str | None: return self.approved_by.full_name if self.approved_by else None
+    def approved_by_name(self) -> str | None:
+        return self.approved_by.full_name if self.approved_by else None
+
 
 class Encounter(ClinicalRecord, Base):
     __tablename__ = "encounters"
@@ -176,6 +206,7 @@ class Encounter(ClinicalRecord, Base):
     conditions: Mapped[list["Condition"]] = relationship(back_populates="encounter", cascade="all, delete-orphan", order_by="Condition.id")
     prescriptions: Mapped[list["Prescription"]] = relationship(back_populates="encounter")
 
+
 class Condition(Base):
     __tablename__ = "conditions"
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -191,6 +222,7 @@ class Condition(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
     encounter: Mapped[Encounter] = relationship(back_populates="conditions")
 
+
 class Prescription(ClinicalRecord, Base):
     __tablename__ = "prescriptions"
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -198,12 +230,13 @@ class Prescription(ClinicalRecord, Base):
     patient_id: Mapped[int] = mapped_column(ForeignKey("patients.id"), index=True)
     encounter_id: Mapped[int] = mapped_column(ForeignKey("encounters.id"), index=True)
     doctor_id: Mapped[int] = mapped_column(ForeignKey("doctors.id"), index=True)
-    prescription_date: Mapped[date] = mapped_column(Date, default=lambda: utcnow().date())
+    prescription_date: Mapped[date] = mapped_column(Date, default=utc_today)
     notes: Mapped[str | None] = mapped_column(Text)
     patient: Mapped[Patient] = relationship()
     encounter: Mapped[Encounter] = relationship(back_populates="prescriptions")
     doctor: Mapped[Doctor] = relationship()
     items: Mapped[list["PrescriptionItem"]] = relationship(back_populates="prescription", cascade="all, delete-orphan", order_by="PrescriptionItem.id")
+
 
 class PrescriptionItem(Base):
     __tablename__ = "prescription_items"
@@ -217,6 +250,7 @@ class PrescriptionItem(Base):
     quantity: Mapped[int | None] = mapped_column(Integer)
     instructions: Mapped[str | None] = mapped_column(String(300))
     prescription: Mapped[Prescription] = relationship(back_populates="items")
+
 
 class ClinicalDocument(ClinicalRecord, Base):
     __tablename__ = "clinical_documents"
@@ -239,6 +273,7 @@ class ClinicalDocument(ClinicalRecord, Base):
     patient: Mapped[Patient | None] = relationship()
     author_doctor: Mapped[Doctor | None] = relationship(foreign_keys=[author_doctor_id])
     approved_by_doctor: Mapped[Doctor | None] = relationship(foreign_keys=[approved_by_doctor_id])
+
 
 class FHIRRecord(Base):
     __tablename__ = "fhir_records"
@@ -266,6 +301,7 @@ class FHIRRecord(Base):
     def hip_eligible(self) -> bool:
         return self.validation_status == "valid"
 
+
 class HIPPatientLink(Base):
     __tablename__ = "hip_patient_links"
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -278,6 +314,7 @@ class HIPPatientLink(Base):
     link_token: Mapped[str | None] = mapped_column(String(200))
     mode: Mapped[str] = mapped_column(String(20), default="simulation")
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
 
 class CareContext(Base):
     __tablename__ = "care_contexts"
@@ -297,6 +334,7 @@ class CareContext(Base):
     message: Mapped[str | None] = mapped_column(String(300))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     fhir_record: Mapped[FHIRRecord] = relationship()
+
 
 class HIPConsent(Base):
     __tablename__ = "hip_consents"
@@ -318,6 +356,7 @@ class HIPConsent(Base):
     mode: Mapped[str] = mapped_column(String(20), default="simulation")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
 
 class HIUConsentRequest(Base):
     __tablename__ = "hiu_consent_requests"
@@ -342,6 +381,7 @@ class HIUConsentRequest(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     artefacts: Mapped[list["HIUConsentArtefact"]] = relationship(back_populates="consent_request")
 
+
 class HIUConsentArtefact(Base):
     __tablename__ = "hiu_consent_artefacts"
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -360,6 +400,7 @@ class HIUConsentArtefact(Base):
     fetched_at: Mapped[datetime | None] = mapped_column(DateTime)
     consent_request: Mapped[HIUConsentRequest] = relationship(back_populates="artefacts")
 
+
 class HIUDataRequest(Base):
     __tablename__ = "hiu_data_requests"
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -375,6 +416,7 @@ class HIUDataRequest(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
 
 class RetrievedRecord(Base):
     __tablename__ = "retrieved_records"
@@ -396,6 +438,7 @@ class RetrievedRecord(Base):
     validation_issues: Mapped[list] = mapped_column(JSON, default=list)
     erase_at: Mapped[datetime] = mapped_column(DateTime)
     mode: Mapped[str] = mapped_column(String(20), default="simulation")
+
 
 class ABHAProfileRequest(Base):
     __tablename__ = "abha_profile_requests"

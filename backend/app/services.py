@@ -1,53 +1,97 @@
-from datetime import date, datetime, timezone
+"""Small helpers shared by the API modules."""
+from datetime import datetime, timezone
 from difflib import SequenceMatcher
-from fastapi import HTTPException, Request
+from fastapi import HTTPException, Query, Request
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from app.models import AuditLog, Doctor, User, utcnow
 
+NO_HOSPITAL = "This account does not belong to a hospital"
+
+
 def audit(db: Session, user: User | None, action: str, entity_type: str, entity_id=None,
           details: dict | None = None, request: Request | None = None, hospital_id: int | None = None) -> None:
-    db.add(AuditLog(hospital_id=hospital_id if hospital_id is not None else (user.hospital_id if user else None),
-                    user_id=user.id if user else None, action=action, entity_type=entity_type,
-                    entity_id=str(entity_id) if entity_id is not None else None,
-                    details=details or {}, ip_address=request.client.host if request and request.client else None))
+    """Add an audit log row. The caller commits it together with the change it describes."""
+    if hospital_id is None and user is not None:
+        hospital_id = user.hospital_id
+    ip_address = None
+    if request is not None and request.client is not None:
+        ip_address = request.client.host
+    db.add(AuditLog(hospital_id=hospital_id, user_id=user.id if user else None, action=action,
+                    entity_type=entity_type, entity_id=None if entity_id is None else str(entity_id),
+                    details=details or {}, ip_address=ip_address))
 
-def get_or_404(db: Session, model, object_id: int, hospital_id: int | None = None):
-    obj = db.get(model, object_id)
-    if obj is None or (hospital_id is not None and getattr(obj, "hospital_id", None) != hospital_id):
+
+def get_or_404(db: Session, model, record_id: int, hospital_id: int | None = None):
+    """Load a record by id. When hospital_id is given, records of other hospitals look like missing ones."""
+    record = db.get(model, record_id)
+    if record is None or (hospital_id is not None and record.hospital_id != hospital_id):
         raise HTTPException(404, f"{model.__name__} not found")
-    return obj
+    return record
 
-def page(query, db: Session, page_number: int = 1, page_size: int = 20, max_page_size: int = 100) -> dict:
-    page_number = max(page_number, 1)
-    page_size = min(max(page_size, 1), max_page_size)
+
+def get_in_status(db: Session, model, record_id: int, hospital_id: int, allowed: set[str], action: str):
+    """Load a hospital record and make sure its workflow status allows the action."""
+    record = get_or_404(db, model, record_id, hospital_id)
+    if record.status not in allowed:
+        raise HTTPException(409, f"Cannot {action}: record is {record.status}")
+    return record
+
+
+def page_params(page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100)) -> tuple[int, int]:
+    """FastAPI dependency for the usual ?page=&page_size= query parameters."""
+    return page, page_size
+
+
+def paginate(db: Session, query, paging: tuple[int, int], view) -> dict:
+    """Run one page of a query and convert every row with view()."""
+    page, page_size = paging
     total = db.scalar(select(func.count()).select_from(query.order_by(None).subquery())) or 0
-    items = db.scalars(query.offset((page_number - 1) * page_size).limit(page_size)).all()
-    return {"items": items, "total": total, "page": page_number, "page_size": page_size}
+    rows = db.scalars(query.offset((page - 1) * page_size).limit(page_size)).all()
+    return {"items": [view(row) for row in rows], "total": total, "page": page, "page_size": page_size}
 
-def changed_fields(obj, values: dict) -> list[str]:
+
+def commit_or_409(db: Session, message: str) -> None:
+    """Commit, turning a unique-constraint failure into a 409 Conflict."""
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, message)
+
+
+def changed_fields(record, values: dict) -> list[str]:
+    """Copy values onto a record and return the names of the fields that really changed."""
     changed = []
     for field, value in values.items():
-        if getattr(obj, field) != value:
-            setattr(obj, field, value)
+        if getattr(record, field) != value:
+            setattr(record, field, value)
             changed.append(field)
     return changed
 
-def revoke_tokens(db: Session, user: User) -> None:
-    from app.models import UserSession
-    user.token_version += 1
-    for session in db.scalars(select(UserSession).where(UserSession.user_id == user.id,
-                                                        UserSession.revoked_at.is_(None))):
-        session.revoked_at = utcnow()
 
-def aware_utc(value: datetime) -> str:
+def aware_utc(value: datetime | None) -> str | None:
+    """Database times are stored as naive UTC; return them as ISO text with the +00:00 offset."""
+    if value is None:
+        return None
     return value.replace(tzinfo=timezone.utc).isoformat()
+
+
+def hospital_only(user: User) -> int:
+    """Return the user's hospital id, or refuse accounts that do not belong to a hospital."""
+    if user.hospital_id is None:
+        raise HTTPException(403, NO_HOSPITAL)
+    return user.hospital_id
+
 
 def current_doctor(db: Session, user: User) -> Doctor:
     doctor = db.scalar(select(Doctor).where(Doctor.user_id == user.id, Doctor.hospital_id == user.hospital_id,
-                                  Doctor.is_active.is_(True)))
-    if doctor is None: raise HTTPException(403, "Your account is not linked to an active doctor profile")
+                                            Doctor.is_active.is_(True)))
+    if doctor is None:
+        raise HTTPException(403, "Your account is not linked to an active doctor profile")
     return doctor
+
 
 def mark_approved(record, user: User) -> None:
     record.status = "approved"
@@ -55,47 +99,16 @@ def mark_approved(record, user: User) -> None:
     record.approved_by_id = user.id
     record.approved_at = utcnow()
 
-def get_in_status(db: Session, model, object_id: int, hospital_id: int, *allowed: str, action: str):
-    record = get_or_404(db, model, object_id, hospital_id)
-    if record.status not in allowed:
-        raise HTTPException(409, f"Cannot {action}: record is {record.status}")
-    return record
 
 def name_similarity(first: str, second: str) -> float:
-    first_name = " ".join(first.casefold().split())
-    second_name = " ".join(second.casefold().split())
-    direct = SequenceMatcher(None, first_name, second_name).ratio()
-    sorted_tokens = SequenceMatcher(None, " ".join(sorted(first_name.split())),
-                                     " ".join(sorted(second_name.split()))).ratio()
-    return max(direct, sorted_tokens)
+    """Compare two names (0 to 1), ignoring case, extra spaces and word order."""
+    first = " ".join(first.casefold().split())
+    second = " ".join(second.casefold().split())
+    direct = SequenceMatcher(None, first, second).ratio()
+    sorted_first = " ".join(sorted(first.split()))
+    sorted_second = " ".join(sorted(second.split()))
+    return max(direct, SequenceMatcher(None, sorted_first, sorted_second).ratio())
 
-def find_duplicate_patients(db: Session, hospital_id: int, data) -> list[dict]:
-    from app.models import Patient
-    from sqlalchemy import or_
-    filters = [Patient.mobile == data.mobile]
-    if data.abha_number: filters.append(Patient.abha_number == data.abha_number)
-    if data.abha_address: filters.append(Patient.abha_address == data.abha_address)
-    year_of_birth = data.date_of_birth.year if data.date_of_birth else date.today().year - data.age
-    filters.append((Patient.gender == data.gender) & (Patient.year_of_birth.between(year_of_birth - 1, year_of_birth + 1)))
-    candidates = db.scalars(select(Patient).where(Patient.hospital_id == hospital_id,
-                                                   or_(*filters))).all()
-    matches = []
-    for patient in candidates:
-        reasons = []
-        exact = False
-        if data.abha_number and patient.abha_number == data.abha_number:
-            reasons.append("same ABHA number"); exact = True
-        if data.abha_address and patient.abha_address == data.abha_address:
-            reasons.append("same ABHA address"); exact = True
-        similarity = name_similarity(data.full_name, patient.full_name)
-        if patient.mobile == data.mobile: reasons.append("same mobile")
-        if patient.gender == data.gender and abs(patient.year_of_birth - year_of_birth) <= 1:
-            reasons.append("same gender and year of birth")
-        if similarity >= 0.85: reasons.append("similar name")
-        level = "exact" if exact else "likely" if patient.mobile == data.mobile and similarity >= 0.85 else \
-                "possible" if patient.gender == data.gender and abs(patient.year_of_birth - year_of_birth) <= 1 and similarity >= 0.85 else None
-        if level:
-            matches.append({"id": patient.id, "patient_code": patient.patient_code, "full_name": patient.full_name,
-                            "level": level, "reasons": reasons})
-    order = {"exact": 0, "likely": 1, "possible": 2}
-    return sorted(matches, key=lambda patient: (order[patient["level"]], patient["patient_code"]))
+
+def page(query, db, page_number=1, page_size=20, max_page_size=100):  # TEMP shim until stage 6
+    return paginate(db, query, (page_number, page_size), lambda row: row)
